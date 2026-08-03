@@ -31,7 +31,7 @@ import { debounceTime, Observable, tap } from 'rxjs';
 import { ProvenanceEventSummary } from '../../../../../state/shared';
 import { NgxSkeletonLoaderModule } from 'ngx-skeleton-loader';
 import { MatPaginator, MatPaginatorModule } from '@angular/material/paginator';
-import { Lineage, LineageRequest } from '../../../state/lineage';
+import { Lineage, LineageQueryStatus, LineageRequest } from '../../../state/lineage';
 import { LineageComponent } from './lineage/lineage.component';
 import { GoToProvenanceEventSourceRequest, ProvenanceEventRequest } from '../../../state/provenance-event-listing';
 import { MatSliderModule } from '@angular/material/slider';
@@ -173,6 +173,8 @@ export class ProvenanceEventTable implements AfterViewInit {
             })
         );
     }
+
+    @Input() lineageStatus: LineageQueryStatus = 'pending';
 
     @Output() openSearchCriteria: EventEmitter<void> = new EventEmitter<void>();
     @Output() clearRequest: EventEmitter<void> = new EventEmitter<void>();

@@ -29,6 +29,7 @@
                     [resultsMessage]="getResultsMessage(provenance)"
                     [hasRequest]="hasRequest(provenance.request)"
                     [lineage$]="lineage$"
+                    [lineageStatus]="(lineageStatus$ | async)!"
                     (openSearchCriteria)="openSearchCriteria()"
                     (openEventDialog)="openEventDialog($event)"
                     (goToProvenanceEventSource)="goToEventSource($event)"

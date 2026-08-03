@@ -31,6 +31,8 @@ export const selectCompletedLineage = createSelector(
     (state: LineageState) => state.completedLineage
 );
 
+export const selectLineageStatus = createSelector(selectLineageState, (state: LineageState) => state.status);
+
 export const selectActiveLineageId = createSelector(selectActiveLineage, (state: Lineage | null) => state?.id);
 
 export const selectClusterNodeIdFromActiveLineage = createSelector(

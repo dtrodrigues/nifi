@@ -66,8 +66,10 @@ export interface Lineage {
     results: LineageResults;
 }
 
+export type LineageQueryStatus = 'pending' | 'loading' | 'error' | 'success';
+
 export interface LineageState {
     activeLineage: Lineage | null;
     completedLineage: Lineage;
-    status: 'pending' | 'loading' | 'error' | 'success';
+    status: LineageQueryStatus;
 }

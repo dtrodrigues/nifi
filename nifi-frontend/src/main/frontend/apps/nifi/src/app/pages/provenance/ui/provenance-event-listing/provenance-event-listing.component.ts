@@ -46,7 +46,7 @@ import {
 import { ProvenanceSearchDialog } from './provenance-search-dialog/provenance-search-dialog.component';
 import { resetLineage, submitLineageQuery } from '../../state/lineage/lineage.actions';
 import { LineageRequest } from '../../state/lineage';
-import { selectCompletedLineage } from '../../state/lineage/lineage.selectors';
+import { selectCompletedLineage, selectLineageStatus } from '../../state/lineage/lineage.selectors';
 import { clearBannerErrors } from '../../../../state/error/error.actions';
 import { selectClusterSummary } from '../../../../state/cluster-summary/cluster-summary.selectors';
 import { loadClusterSummary } from '../../../../state/cluster-summary/cluster-summary.actions';
@@ -68,6 +68,7 @@ export class ProvenanceEventListing implements OnInit, OnDestroy {
     loadedTimestamp$ = this.store.select(selectLoadedTimestamp);
     provenance$ = this.store.select(selectCompletedProvenance);
     lineage$ = this.store.select(selectCompletedLineage);
+    lineageStatus$ = this.store.select(selectLineageStatus);
     clusterSummary$ = this.store.select(selectClusterSummary);
 
     request!: ProvenanceRequest;

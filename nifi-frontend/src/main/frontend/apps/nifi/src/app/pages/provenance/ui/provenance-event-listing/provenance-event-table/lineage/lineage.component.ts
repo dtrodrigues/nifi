@@ -18,7 +18,7 @@
 
 import { Component, DestroyRef, EventEmitter, inject, Input, OnInit, Output } from '@angular/core';
 import * as d3 from 'd3';
-import { Lineage, LineageLink, LineageNode, LineageRequest } from '../../../../state/lineage';
+import { Lineage, LineageLink, LineageNode, LineageQueryStatus, LineageRequest } from '../../../../state/lineage';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { GoToProvenanceEventSourceRequest, ProvenanceEventRequest } from '../../../../state/provenance-event-listing';
 import {
@@ -30,6 +30,8 @@ import {
 import { CdkContextMenuTrigger } from '@angular/cdk/menu';
 import { ZoomBehavior } from 'd3';
 
+type ExpandAllDirection = 'PARENTS' | 'CHILDREN';
+
 @Component({
     selector: 'lineage',
     templateUrl: './lineage.component.html',
@@ -39,6 +41,7 @@ import { ZoomBehavior } from 'd3';
 export class LineageComponent implements OnInit {
     private static readonly DEFAULT_NODE_SPACING: number = 100;
     private static readonly DEFAULT_LEVEL_DIFFERENCE: number = 120;
+    private static readonly MAX_EXPAND_ALL_QUERIES: number = 50;
 
     private destroyRef = inject(DestroyRef);
 
@@ -47,6 +50,18 @@ export class LineageComponent implements OnInit {
             this.addLineage(lineage.results.nodes, lineage.results.links);
 
             this.clusterNodeId = lineage.request.clusterNodeId;
+
+            if (this.expandAllDirections.length > 0) {
+                // submit the next expansion outside of change detection since it triggers a new lineage query
+                window.setTimeout(() => this.submitNextExpansion());
+            }
+        }
+    }
+
+    @Input() set lineageStatus(lineageStatus: LineageQueryStatus) {
+        if (lineageStatus === 'error') {
+            // a lineage query failed, end any active expand all run
+            this.cancelExpandAll();
         }
     }
 
@@ -93,6 +108,8 @@ export class LineageComponent implements OnInit {
 
     @Input() set reset(reset: EventEmitter<void>) {
         reset.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+            this.cancelExpandAll();
+
             // clear the current lineage graph
             this.nodeLookup.clear();
             this.linkLookup.clear();
@@ -134,6 +151,48 @@ export class LineageComponent implements OnInit {
                 text: 'Back to events',
                 action: () => {
                     this.closeLineage.next();
+                }
+            },
+            {
+                condition: (selection: any) => {
+                    return (
+                        selection.empty() &&
+                        this.expandAllDirections.length === 0 &&
+                        this.hasExpandAllCandidates('PARENTS')
+                    );
+                },
+                clazz: 'fa fa-binoculars',
+                text: 'Find all parents',
+                action: () => {
+                    this.startExpandAll(['PARENTS']);
+                }
+            },
+            {
+                condition: (selection: any) => {
+                    return (
+                        selection.empty() &&
+                        this.expandAllDirections.length === 0 &&
+                        this.hasExpandAllCandidates('CHILDREN')
+                    );
+                },
+                clazz: 'fa fa-plus-square-o',
+                text: 'Expand all children',
+                action: () => {
+                    this.startExpandAll(['CHILDREN']);
+                }
+            },
+            {
+                condition: (selection: any) => {
+                    return (
+                        selection.empty() &&
+                        this.expandAllDirections.length === 0 &&
+                        (this.hasExpandAllCandidates('PARENTS') || this.hasExpandAllCandidates('CHILDREN'))
+                    );
+                },
+                clazz: 'fa fa-expand',
+                text: 'Expand all',
+                action: () => {
+                    this.startExpandAll(['PARENTS', 'CHILDREN']);
                 }
             },
             {
@@ -238,6 +297,14 @@ export class LineageComponent implements OnInit {
     private linkLookup: Map<string, any> = new Map<string, any>();
     private previousEventTimestampThreshold = -1;
     private clusterNodeId: string | undefined;
+
+    // when an expand all run is active this holds the directions being expanded, empty otherwise
+    private expandAllDirections: ExpandAllDirection[] = [];
+    private expandAllVisited: Record<ExpandAllDirection, Set<string>> = {
+        PARENTS: new Set<string>(),
+        CHILDREN: new Set<string>()
+    };
+    private expandAllRemainingQueries = 0;
 
     constructor() {
         this.allMenus = new Map<string, ContextMenuDefinition>();
@@ -348,6 +415,74 @@ export class LineageComponent implements OnInit {
             d.eventType === 'JOIN' ||
             d.eventType === 'REPLAY'
         );
+    }
+
+    private supportsExpandAll(d: any): boolean {
+        // unlike supportsExpandCollapse, SPAWN is excluded because the backend only supports
+        // expanding the lineage of CLONE, FORK, JOIN, and REPLAY events
+        return d.eventType === 'CLONE' || d.eventType === 'FORK' || d.eventType === 'JOIN' || d.eventType === 'REPLAY';
+    }
+
+    private isExpandAllCandidate(node: any, direction: ExpandAllDirection): boolean {
+        if (node.type !== 'EVENT' || !this.supportsExpandAll(node)) {
+            return false;
+        }
+
+        // the event is a candidate when at least one of its related flowfiles is not part of the graph yet
+        const uuids: string[] | undefined = direction === 'PARENTS' ? node.parentUuids : node.childUuids;
+        return uuids?.some((uuid: string) => !this.nodeLookup.has(uuid)) === true;
+    }
+
+    private hasExpandAllCandidates(direction: ExpandAllDirection): boolean {
+        return Array.from(this.nodeLookup.values()).some((node) => this.isExpandAllCandidate(node, direction));
+    }
+
+    private startExpandAll(directions: ExpandAllDirection[]): void {
+        if (this.expandAllDirections.length > 0) {
+            return;
+        }
+
+        this.expandAllVisited.PARENTS.clear();
+        this.expandAllVisited.CHILDREN.clear();
+        this.expandAllRemainingQueries = LineageComponent.MAX_EXPAND_ALL_QUERIES;
+        this.expandAllDirections = directions;
+
+        this.submitNextExpansion();
+    }
+
+    private submitNextExpansion(): void {
+        if (this.expandAllRemainingQueries <= 0) {
+            this.cancelExpandAll();
+            return;
+        }
+
+        for (const direction of this.expandAllDirections) {
+            const visited: Set<string> = this.expandAllVisited[direction];
+            const candidate: any = Array.from(this.nodeLookup.values()).find(
+                (node) => !visited.has(node.id) && this.isExpandAllCandidate(node, direction)
+            );
+
+            if (candidate) {
+                this.expandAllRemainingQueries--;
+                visited.add(candidate.id);
+
+                this.submitLineageQuery.next({
+                    lineageRequestType: direction,
+                    eventId: candidate.id,
+                    clusterNodeId: this.clusterNodeId
+                });
+                return;
+            }
+        }
+
+        // there are no remaining candidates in any direction
+        this.cancelExpandAll();
+    }
+
+    private cancelExpandAll(): void {
+        this.expandAllDirections = [];
+        this.expandAllVisited.PARENTS.clear();
+        this.expandAllVisited.CHILDREN.clear();
     }
 
     private locateDescendants(nodeIds: string[], descendants: Set<string>, depth?: number): void {

@@ -211,6 +211,7 @@
         </div>
         <lineage
             [lineage]="(provenanceLineage$ | async)!"
+            [lineageStatus]="lineageStatus"
             [eventId]="eventId"
             [reset]="resetLineage"
             [eventTimestampThreshold]="currentEventTimestampThreshold"
